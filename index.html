@@ -1,0 +1,478 @@
+<!--
+Recipe Finder Web App
+Single-file HTML5 + CSS + JavaScript
+Features implemented:
+- Fetch recipes from TheMealDB API (search by name, fetch details)
+- Add / remove favorites (persisted in localStorage)
+- Search bottom sheet UI (slide-up panel)
+- Step-by-step modal popup (parse instructions into steps, navigate)
+- Modern, responsive design with accessible controls
+
+How to use:
+1. Save this file as recipe-finder.html
+2. Open in a modern browser (Chrome/Edge/Firefox)
+3. No build tools required.
+
+Note: TheMealDB is used (https://www.themealdb.com). No API key required for basic endpoints.
+-->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Recipe Finder</title>
+  <meta name="description" content="Recipe Finder — search meals from TheMealDB, save favorites, and follow step-by-step instructions." />
+  <style>
+    :root{
+      --bg:#0f1724; /* very dark navy */
+      --card:#0b1220;
+      --muted:#98a1b3;
+      --accent:#ff6b6b;
+      --accent-2:#6be3ff;
+      --glass: rgba(255,255,255,0.04);
+      --radius:14px;
+      --glass-2: rgba(255,255,255,0.02);
+      --max-width:1100px;
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      background: radial-gradient(1200px 600px at 10% 10%, rgba(107,227,255,0.06), transparent), linear-gradient(180deg,#071023 0%, #071825 60%);
+      color:#e6eef8;
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+      display:flex;justify-content:center;padding:32px;
+      font-size:16px;line-height:1.45;
+    }
+
+    .app{
+      width:100%;max-width:var(--max-width);
+      display:grid;grid-template-columns: 1fr 360px;gap:28px;align-items:start;
+    }
+
+    header{
+      grid-column:1/3;display:flex;align-items:center;gap:18px;margin-bottom:8px;
+    }
+    .logo{display:flex;align-items:center;gap:12px}
+    .logo svg{width:44px;height:44px}
+    h1{font-size:20px;margin:0}
+    p.lead{margin:0;color:var(--muted);font-size:13px}
+
+    main{background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);padding:20px;border-radius:18px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+
+    .controls{display:flex;gap:12px;align-items:center;margin-bottom:18px}
+    .search-btn{background:linear-gradient(90deg,var(--accent),var(--accent-2));border:none;padding:10px 14px;border-radius:12px;color:#071023;font-weight:700;cursor:pointer}
+    .search-input{flex:1;padding:10px 12px;border-radius:12px;background:var(--glass);border:1px solid rgba(255,255,255,0.03);color:inherit}
+
+    .grid{display:grid;grid-template-columns: repeat(auto-fill,minmax(220px,1fr));gap:14px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);padding:12px;border-radius:14px;border:1px solid var(--glass-2);display:flex;flex-direction:column;gap:10px;min-height:220px}
+    .thumb{height:130px;border-radius:10px;overflow:hidden}
+    .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+    .meta{display:flex;justify-content:space-between;align-items:center}
+    .meta h3{font-size:15px;margin:0}
+    .meta small{color:var(--muted)}
+    .card-actions{display:flex;gap:8px;margin-top:auto}
+    .btn{background:transparent;border:1px solid rgba(255,255,255,0.04);padding:8px 10px;border-radius:10px;color:inherit;cursor:pointer}
+
+    /* sidebar favorites */
+    aside{background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);padding:18px;border-radius:18px;height:fit-content;border:1px solid var(--glass-2)}
+    .favorites h2{margin:0 0 10px 0}
+    .fav-list{display:flex;flex-direction:column;gap:10px}
+    .fav-item{display:flex;gap:10px;align-items:center}
+    .fav-item img{width:52px;height:52px;border-radius:10px;object-fit:cover}
+    .fav-item .title{font-size:14px}
+    .empty{color:var(--muted);font-size:14px}
+
+    /* bottom sheet search */
+    .sheet-backdrop{position:fixed;inset:0;background:linear-gradient(0deg, rgba(2,6,23,0.6), rgba(2,6,23,0.6));opacity:0;pointer-events:none;transition:opacity .25s}
+    .sheet{position:fixed;left:0;right:0;bottom:0;background:linear-gradient(180deg, rgba(12,18,30,0.98), rgba(6,10,18,0.98));border-top-left-radius:18px;border-top-right-radius:18px;padding:18px;transform:translateY(110%);transition:transform .35s cubic-bezier(.22,1,.36,1)}
+    .sheet.open{transform:translateY(0)}
+    .sheet-backdrop.open{opacity:1;pointer-events:auto}
+    .sheet .drag{width:56px;height:6px;background:rgba(255,255,255,0.06);margin:0 auto;border-radius:6px}
+    .sheet .inner{margin-top:12px}
+    .sheet .results{max-height:50vh;overflow:auto;margin-top:12px}
+
+    /* modal */
+    .modal-backdrop{position:fixed;inset:0;background:linear-gradient(180deg, rgba(2,6,23,0.6), rgba(2,6,23,0.6));display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;pointer-events:none;transition:opacity .18s}
+    .modal-backdrop.open{opacity:1;pointer-events:auto}
+    .modal{width:100%;max-width:760px;background:linear-gradient(180deg, rgba(7,14,25,0.98), rgba(4,8,14,0.98));padding:18px;border-radius:14px;border:1px solid rgba(255,255,255,0.03)}
+    .modal .modal-header{display:flex;align-items:center;justify-content:space-between}
+    .modal .steps{margin-top:12px}
+    .step{padding:12px;border-radius:10px;background:rgba(255,255,255,0.02);margin-bottom:8px}
+    .modal .step-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
+
+    footer{grid-column:1/3;margin-top:8px;color:var(--muted);font-size:13px}
+
+    /* responsive */
+    @media (max-width:980px){
+      .app{grid-template-columns:1fr}
+      aside{order:2}
+      header{grid-column:1/2}
+    }
+
+  </style>
+</head>
+<body>
+  <div class="app" role="application">
+    <header>
+      <div class="logo" aria-hidden>
+        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="24" rx="6" fill="url(#g)"/><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#FF6B6B"/><stop offset="1" stop-color="#6BE3FF"/></linearGradient></defs></svg>
+        <div>
+          <h1>Recipe Finder</h1>
+          <p class="lead">Search meals from TheMealDB • Save favorites • Follow step-by-step</p>
+        </div>
+      </div>
+      <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+        <button class="btn" id="randomBtn" title="Get a random recipe">🎲 Random</button>
+        <button class="search-btn" id="openSearch">Search recipes</button>
+      </div>
+    </header>
+
+    <main aria-live="polite">
+      <div class="controls">
+        <input class="search-input" id="quickSearch" placeholder="Search by recipe name, e.g. 'Arrabiata'" aria-label="quick search" />
+        <button class="btn" id="searchGo">Search</button>
+      </div>
+
+      <section id="resultsSection">
+        <div class="grid" id="resultsGrid">
+          <!-- Recipe cards injected here -->
+        </div>
+      </section>
+    </main>
+
+    <aside>
+      <div class="favorites">
+        <h2>Favorites</h2>
+        <div id="favList" class="fav-list">
+          <p class="empty">No favorites yet — add recipes you love.</p>
+        </div>
+      </div>
+    </aside>
+
+    <div class="sheet-backdrop" id="sheetBackdrop"></div>
+    <div class="sheet" id="searchSheet" role="dialog" aria-modal="true" aria-hidden="true">
+      <div class="drag"></div>
+      <div class="inner">
+        <label for="sheetInput">Search recipes</label>
+        <input id="sheetInput" class="search-input" placeholder="Type a dish name and press Enter" />
+        <div class="results" id="sheetResults">
+          <!-- sheet search results -->
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-backdrop" id="modalBackdrop" aria-hidden="true">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-header">
+          <div>
+            <h3 id="modalTitle">Recipe</h3>
+            <small id="modalSub" style="color:var(--muted)"></small>
+          </div>
+          <div>
+            <button class="btn" id="closeModal">Close</button>
+          </div>
+        </div>
+        <div id="modalContent">
+          <!-- dynamic content -->
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      Built with TheMealDB • HTML5 • CSS • JavaScript
+    </footer>
+  </div>
+
+  <script>
+    // Utility: DOM helpers
+    const $ = (s, root=document)=> root.querySelector(s);
+    const $$ = (s, root=document)=> Array.from(root.querySelectorAll(s));
+
+    // App state
+    const state = {
+      results: [],
+      favorites: [],
+      currentRecipe: null
+    };
+
+    // Elements
+    const resultsGrid = $('#resultsGrid');
+    const favList = $('#favList');
+    const quickSearch = $('#quickSearch');
+    const searchGo = $('#searchGo');
+    const openSearchBtn = $('#openSearch');
+    const searchSheet = $('#searchSheet');
+    const sheetBackdrop = $('#sheetBackdrop');
+    const sheetInput = $('#sheetInput');
+    const sheetResults = $('#sheetResults');
+    const modalBackdrop = $('#modalBackdrop');
+    const modalContent = $('#modalContent');
+    const modalTitle = $('#modalTitle');
+    const modalSub = $('#modalSub');
+    const closeModalBtn = $('#closeModal');
+    const randomBtn = $('#randomBtn');
+
+    const MEALDB_BASE = 'https://www.themealdb.com/api/json/v1/1';
+
+    // Persist favorites in localStorage
+    function loadFavorites(){
+      try{
+        const raw = localStorage.getItem('rf_favs');
+        state.favorites = raw ? JSON.parse(raw) : [];
+      }catch(e){ state.favorites = [] }
+      renderFavorites();
+    }
+    function saveFavorites(){ localStorage.setItem('rf_favs', JSON.stringify(state.favorites)); }
+
+    function isFavorited(id){ return state.favorites.some(f=>f.idMeal===id); }
+
+    function addFavorite(meal){ if(!isFavorited(meal.idMeal)){ state.favorites.unshift(meal); saveFavorites(); renderFavorites(); } }
+    function removeFavorite(id){ state.favorites = state.favorites.filter(f=>f.idMeal!==id); saveFavorites(); renderFavorites(); }
+
+    function renderFavorites(){
+      favList.innerHTML = '';
+      if(state.favorites.length===0){ favList.innerHTML = '<p class="empty">No favorites yet — add recipes you love.</p>'; return }
+      state.favorites.forEach(f=>{
+        const div = document.createElement('div'); div.className='fav-item';
+        div.innerHTML = `
+          <img src="${escapeHtml(f.strMealThumb)}" alt="${escapeHtml(f.strMeal)}">
+          <div style="flex:1">
+            <div class="title">${escapeHtml(f.strMeal)}</div>
+            <small class="muted">${escapeHtml(f.strArea||'')}</small>
+          </div>
+          <div>
+            <button class="btn" data-id="${f.idMeal}" data-action="open">Open</button>
+            <button class="btn" data-id="${f.idMeal}" data-action="remove">Remove</button>
+          </div>
+        `;
+        favList.appendChild(div);
+      });
+    }
+
+    // Escape helper
+    function escapeHtml(s){ if(!s) return ''; return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'); }
+
+    // Render results grid
+    function renderResults(meals){
+      resultsGrid.innerHTML = '';
+      if(!meals || meals.length===0){ resultsGrid.innerHTML = '<p class="empty">No recipes found. Try another search.</p>'; return }
+      meals.forEach(m=>{
+        const card = document.createElement('article'); card.className='card';
+        card.innerHTML = `
+          <div class="thumb"><img src="${escapeHtml(m.strMealThumb)}" alt="${escapeHtml(m.strMeal)}"></div>
+          <div class="meta"><h3>${escapeHtml(m.strMeal)}</h3><small>${escapeHtml(m.strArea||'')}</small></div>
+          <div class="desc" style="color:var(--muted);font-size:13px">${escapeHtml((m.strCategory||'')).slice(0,60)}</div>
+          <div class="card-actions">
+            <button class="btn" data-id="${m.idMeal}" data-action="open">View</button>
+            <button class="btn" data-id="${m.idMeal}" data-action="fav">${isFavorited(m.idMeal)?'★':'☆'} Favorite</button>
+          </div>
+        `;
+        resultsGrid.appendChild(card);
+      });
+    }
+
+    // Fetch functions
+    async function searchMeals(q){
+      if(!q) return [];
+      try{
+        const res = await fetch(`${MEALDB_BASE}/search.php?s=${encodeURIComponent(q)}`);
+        const json = await res.json();
+        return json.meals || [];
+      }catch(e){ console.error(e); return [] }
+    }
+
+    async function lookupMeal(id){
+      try{
+        const res = await fetch(`${MEALDB_BASE}/lookup.php?i=${encodeURIComponent(id)}`);
+        const json = await res.json();
+        return json.meals ? json.meals[0] : null;
+      }catch(e){ console.error(e); return null }
+    }
+
+    async function getRandomMeal(){
+      try{
+        const res = await fetch(`${MEALDB_BASE}/random.php`);
+        const json = await res.json();
+        return json.meals ? json.meals[0] : null;
+      }catch(e){ console.error(e); return null }
+    }
+
+    // Sheet handling
+    function openSheet(){ sheetBackdrop.classList.add('open'); searchSheet.classList.add('open'); searchSheet.setAttribute('aria-hidden','false'); sheetInput.focus(); }
+    function closeSheet(){ sheetBackdrop.classList.remove('open'); searchSheet.classList.remove('open'); searchSheet.setAttribute('aria-hidden','true'); sheetResults.innerHTML=''; sheetInput.value=''; }
+    sheetBackdrop.addEventListener('click', closeSheet);
+    openSearchBtn.addEventListener('click', openSheet);
+
+    sheetInput.addEventListener('keydown', async (e)=>{
+      if(e.key==='Enter'){
+        const q = sheetInput.value.trim(); if(!q) return;
+        sheetResults.innerHTML = '<p class="empty">Searching...</p>';
+        const meals = await searchMeals(q);
+        if(!meals || meals.length===0){ sheetResults.innerHTML='<p class="empty">No matches</p>'; return }
+        sheetResults.innerHTML = '';
+        meals.forEach(m=>{
+          const div = document.createElement('div'); div.className='card'; div.style.padding='10px';
+          div.innerHTML=`<div style="display:flex;gap:12px;align-items:center"><img src="${m.strMealThumb}" alt="" style="width:64px;height:64px;border-radius:8px;object-fit:cover"><div style="flex:1"><strong>${escapeHtml(m.strMeal)}</strong><div style="color:var(--muted);font-size:13px">${escapeHtml(m.strArea||'')}</div></div><div><button class=\"btn\" data-id=\"${m.idMeal}\" data-action=\"open\">Open</button></div></div>`;
+          sheetResults.appendChild(div);
+        });
+      }
+    });
+
+    // Modal handling & step-by-step
+    function openModalWith(meal){
+      state.currentRecipe = meal;
+      modalTitle.textContent = meal.strMeal;
+      modalSub.textContent = `${meal.strArea || ''} • ${meal.strCategory || ''}`;
+      modalContent.innerHTML = '';
+
+      // Ingredients list
+      const ingr = document.createElement('div');
+      ingr.innerHTML = '<h4>Ingredients</h4>';
+      const ul = document.createElement('ul');
+      ul.style.margin='8px 0 0 0'; ul.style.paddingLeft='18px';
+      for(let i=1;i<=20;i++){
+        const ing = meal['strIngredient'+i];
+        const qty = meal['strMeasure'+i];
+        if(ing && ing.trim()){ const li = document.createElement('li'); li.textContent = `${ing}${qty? ' — '+qty.trim():''}`; ul.appendChild(li); }
+      }
+      ingr.appendChild(ul);
+      modalContent.appendChild(ingr);
+
+      // Instructions -> split into steps by sentences or line breaks
+      const instrRaw = meal.strInstructions || '';
+      const steps = parseInstructionsToSteps(instrRaw);
+      const stepsWrap = document.createElement('div'); stepsWrap.className='steps';
+      steps.forEach((s,i)=>{
+        const sdiv = document.createElement('div'); sdiv.className='step'; sdiv.setAttribute('data-step', i+1);
+        sdiv.innerHTML = `<strong>Step ${i+1}</strong><div style="margin-top:6px">${escapeHtml(s)}</div>`;
+        stepsWrap.appendChild(sdiv);
+      });
+      modalContent.appendChild(stepsWrap);
+
+      // Buttons
+      const actions = document.createElement('div'); actions.className='step-actions';
+      const prev = document.createElement('button'); prev.className='btn'; prev.textContent='Prev';
+      const next = document.createElement('button'); next.className='btn'; next.textContent='Next';
+      const start = document.createElement('button'); start.className='search-btn'; start.textContent='Start step-by-step';
+      actions.appendChild(prev); actions.appendChild(next); actions.appendChild(start);
+      modalContent.appendChild(actions);
+
+      let active = 0;
+      function showActive(){
+        const all = stepsWrap.querySelectorAll('.step'); all.forEach((el,idx)=>{ el.style.display = (idx===active)?'block':'none' });
+      }
+      // start with all collapsed
+      active = 0; showActive();
+
+      prev.addEventListener('click', ()=>{ if(active>0){ active--; showActive(); } });
+      next.addEventListener('click', ()=>{ if(active<steps.length-1){ active++; showActive(); } });
+      start.addEventListener('click', ()=>{ active=0; showActive(); });
+
+      modalBackdrop.classList.add('open'); modalBackdrop.setAttribute('aria-hidden','false');
+    }
+
+    function closeModal(){ modalBackdrop.classList.remove('open'); modalBackdrop.setAttribute('aria-hidden','true'); modalContent.innerHTML=''; }
+    closeModalBtn.addEventListener('click', closeModal);
+    modalBackdrop.addEventListener('click', (e)=>{ if(e.target===modalBackdrop) closeModal(); });
+
+    // Parse instructions into meaningful steps. We split by double newlines first, then by sentence endings.
+    function parseInstructionsToSteps(text){
+      if(!text) return ['No instructions available.'];
+      const parts = text.split(/\r?\n\r?\n+/).map(s=>s.trim()).filter(Boolean);
+      if(parts.length>1) return parts;
+      // otherwise split by sentence-like punctuation
+      const sentences = text.split(/(?<=[.!?])\s+/).map(s=>s.trim()).filter(Boolean);
+      // group short sentences to make ~6-10 steps if too many
+      if(sentences.length<=8) return sentences;
+      const steps = [];
+      const chunk = Math.ceil(sentences.length/8);
+      for(let i=0;i<sentences.length;i+=chunk){ steps.push(sentences.slice(i,i+chunk).join(' ')); }
+      return steps;
+    }
+
+    // Event delegation for result grid and sheet results and favorites
+    document.addEventListener('click', async (e)=>{
+      const btn = e.target.closest('button'); if(!btn) return;
+      const action = btn.dataset.action;
+      const id = btn.dataset.id;
+      if(action==='open'){
+        // open lookup
+        const meal = await lookupMeal(id);
+        if(meal) openModalWith(meal);
+      } else if(action==='fav'){
+        // toggle favorite
+        const meal = state.results.find(m=>m.idMeal===id) || state.favorites.find(f=>f.idMeal===id);
+        if(!meal){ // fetch minimal info
+          const m = await lookupMeal(id); if(m) addFavorite(m);
+        } else {
+          if(isFavorited(id)) removeFavorite(id); else addFavorite(meal);
+        }
+        renderResults(state.results);
+      } else if(action==='remove'){
+        removeFavorite(id);
+      }
+    });
+
+    // result grid button open
+    resultsGrid.addEventListener('click', async (e)=>{
+      const btn = e.target.closest('button'); if(!btn) return;
+      const id = btn.dataset.id; const action = btn.dataset.action;
+      if(action==='open'){
+        const meal = await lookupMeal(id); if(meal) openModalWith(meal);
+      }
+    });
+
+    // favorites open/remove
+    favList.addEventListener('click', async (e)=>{
+      const btn = e.target.closest('button'); if(!btn) return;
+      const id = btn.dataset.id; const action = btn.dataset.action;
+      if(action==='open'){
+        const meal = await lookupMeal(id); if(meal) openModalWith(meal);
+      }
+      if(action==='remove') removeFavorite(id);
+    });
+
+    // quick search
+    async function doSearch(q){
+      if(!q) return;
+      resultsGrid.innerHTML = '<p class="empty">Searching...</p>';
+      const meals = await searchMeals(q);
+      state.results = meals;
+      renderResults(meals);
+    }
+
+    searchGo.addEventListener('click', ()=> doSearch(quickSearch.value.trim()));
+    quickSearch.addEventListener('keydown', e=>{ if(e.key==='Enter') doSearch(quickSearch.value.trim()); });
+
+    // random
+    randomBtn.addEventListener('click', async ()=>{ const meal = await getRandomMeal(); if(meal) openModalWith(meal); });
+
+    // sheet results open
+    sheetResults.addEventListener('click', async (e)=>{
+      const btn = e.target.closest('button'); if(!btn) return; if(btn.dataset.action==='open'){
+        const m = await lookupMeal(btn.dataset.id); if(m) openModalWith(m); closeSheet(); }
+    });
+
+    // initial startup
+    (async function init(){
+      loadFavorites();
+      // load a default set: search 'chicken' to show something
+      const demo = await searchMeals('chicken'); state.results = demo; renderResults(demo);
+    })();
+
+    // small accessibility: close sheet with Esc
+    document.addEventListener('keydown', (e)=>{
+      if(e.key==='Escape'){
+        if(searchSheet.classList.contains('open')) closeSheet();
+        if(modalBackdrop.classList.contains('open')) closeModal();
+      }
+    });
+
+  </script>
+</body>
+</html>
